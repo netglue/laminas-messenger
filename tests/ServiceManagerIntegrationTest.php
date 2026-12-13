@@ -284,10 +284,11 @@ final class ServiceManagerIntegrationTest extends TestCase
             public function __invoke(TestCommand $command): never
             {
                 $this->attempts++;
-                throw new RuntimeException(
-                    $this->attempts === 1 ? 'Synthetic first failure' : 'Synthetic failure after retry',
-                    42,
-                );
+                if ($this->attempts === 1) {
+                    throw new RuntimeException('Synthetic first failure', 42);
+                }
+
+                throw new RuntimeException('Synthetic failure after retry', 42);
             }
         };
 
