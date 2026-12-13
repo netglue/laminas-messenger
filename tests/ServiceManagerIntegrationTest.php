@@ -17,16 +17,25 @@ use Netglue\PsrContainer\Messenger\FailureCommandsConfigProvider;
 use Netglue\PsrContainer\MessengerTest\Fixture\ExceptionalCommandHandler;
 use Netglue\PsrContainer\MessengerTest\Fixture\TestCommand;
 use Netglue\PsrContainer\MessengerTest\Fixture\TestCommandHandler;
+use Netglue\PsrContainer\MessengerTest\Fixture\TestEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
+use RuntimeException;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Command\ConsumeMessagesCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesRemoveCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesRetryCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesShowCommand;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\EventListener\AddErrorDetailsStampListener;
 use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 use function assert;
@@ -254,6 +263,125 @@ final class ServiceManagerIntegrationTest extends TestCase
         self::assertCount(1, $envelopes, 'There should be 1 message stored in the failure queue');
         $envelope = $envelopes[0];
         self::assertInstanceOf(TestCommand::class, $envelope->getMessage());
+    }
+
+    /** @return iterable<string, array{bool|null}> */
+    public static function errorDetailsDispatchers(): iterable
+    {
+        yield 'default dispatcher' => [null];
+        yield 'custom dispatcher' => [false];
+        yield 'custom dispatcher with error details listener' => [true];
+    }
+
+    #[DataProvider('errorDetailsDispatchers')]
+    public function testThatRetryAndFailureEnvelopesIncludeErrorDetails(bool|null $customWithListener): void
+    {
+        $this->setUpFailureTransport();
+
+        $failureHandler = new class {
+            public int $attempts = 0;
+
+            public function __invoke(TestCommand $command): never
+            {
+                $this->attempts++;
+                throw new RuntimeException(
+                    $this->attempts === 1 ? 'Synthetic first failure' : 'Synthetic failure after retry',
+                    42,
+                );
+            }
+        };
+
+        $successHandler = new class {
+            public int $attempts = 0;
+
+            public function __invoke(TestEvent $event): void
+            {
+                $this->attempts++;
+            }
+        };
+
+        $failuresObserved = 0;
+        $services = [
+            'failure_handler' => $failureHandler,
+            'success_handler' => $successHandler,
+        ];
+        if ($customWithListener !== null) {
+            $dispatcher = new EventDispatcher();
+            $dispatcher->addListener(WorkerMessageFailedEvent::class, static function () use (&$failuresObserved): void {
+                $failuresObserved++;
+            });
+            if ($customWithListener) {
+                $dispatcher->addSubscriber(new AddErrorDetailsStampListener());
+            }
+
+            $services[EventDispatcherInterface::class] = $dispatcher;
+        }
+
+        $this->mergeConfig([
+            'symfony' => [
+                'messenger' => [
+                    'buses' => [
+                        'command_bus' => [
+                            'handlers' => [
+                                TestCommand::class => 'failure_handler',
+                                TestEvent::class => 'success_handler',
+                            ],
+                        ],
+                    ],
+                    'transports' => [
+                        'my_transport' => [
+                            'dsn' => 'in-memory:///?serialize=true',
+                            'retry_strategy' => ['max_retries' => 1, 'delay' => 0],
+                        ],
+                        'failure_transport' => ['dsn' => 'in-memory:///?serialize=true'],
+                    ],
+                ],
+            ],
+            'dependencies' => ['services' => $services],
+        ]);
+
+        $container = $this->container();
+        $bus = self::assertMessageBus($container, 'command_bus');
+        $bus->dispatch(new TestCommand());
+        $bus->dispatch(new TestEvent());
+        $tester = new CommandTester($container->get(ConsumeMessagesCommand::class));
+        $tester->execute([
+            '--limit' => 3,
+            '--time-limit' => 3,
+            '--sleep' => 0,
+            'receivers' => ['my_transport'],
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode());
+        self::assertSame(2, $failureHandler->attempts);
+        self::assertSame(1, $successHandler->attempts);
+        if ($customWithListener !== null) {
+            self::assertSame(2, $failuresObserved);
+        }
+
+        $source = self::assertInMemoryTransport($container, 'my_transport');
+        self::assertCount(0, $source->get());
+        $sent = $source->getSent();
+        self::assertCount(3, $sent);
+        $retry = $sent[2];
+        self::assertSame(1, RedeliveryStamp::getRetryCountFromEnvelope($retry));
+        $retryError = $retry->last(ErrorDetailsStamp::class);
+
+        $failed = self::assertInMemoryTransport($container, 'failure_transport')->get();
+        self::assertIsArray($failed);
+        self::assertCount(1, $failed);
+        $envelope = $failed[0];
+        self::assertInstanceOf(TestCommand::class, $envelope->getMessage());
+        self::assertSame('my_transport', $envelope->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName());
+        $error = $envelope->last(ErrorDetailsStamp::class);
+        self::assertSame(
+            ['Synthetic first failure', 'Synthetic failure after retry'],
+            [$retryError?->getExceptionMessage(), $error?->getExceptionMessage()],
+        );
+        self::assertCount(2, $envelope->all(ErrorDetailsStamp::class));
+        self::assertInstanceOf(ErrorDetailsStamp::class, $error);
+        self::assertSame(RuntimeException::class, $error->getExceptionClass());
+        self::assertSame(42, $error->getExceptionCode());
     }
 
     /** @return array<class-string, array{0: class-string}> */
