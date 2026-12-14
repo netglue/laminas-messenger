@@ -12,6 +12,7 @@ use Psr\Container\ContainerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Command\ConsumeMessagesCommand;
+use Symfony\Component\Messenger\EventListener\AddErrorDetailsStampListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
 use Symfony\Component\Messenger\RoutableMessageBus;
@@ -31,6 +32,8 @@ final class ConsumeCommandFactory
         } else {
             $dispatcher = new EventDispatcher();
         }
+
+        $dispatcher->addSubscriber(new AddErrorDetailsStampListener());
 
         // Attach Retry Listeners. Retries will only be triggered when the transport config specifies it
         $dispatcher->addSubscriber(new SendFailedMessageForRetryListener(
