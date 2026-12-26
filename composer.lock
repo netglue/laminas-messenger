@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7007571eef7bc8cd4387dc609590cef4",
+    "content-hash": "6503daa51e2c2d1dcf05b3d97b50b74d",
     "packages": [
         {
             "name": "brick/varexporter",
@@ -2536,16 +2536,16 @@
         },
         {
             "name": "boundwize/structarmed",
-            "version": "0.23.5",
+            "version": "0.24.13",
             "source": {
                 "type": "git",
                 "url": "https://github.com/boundwize/structarmed.git",
-                "reference": "ce27ba0f9a15b2b73cc240ca9fa4447dbef7072e"
+                "reference": "80e4818be53f1548549d5888c5495f342db16965"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/boundwize/structarmed/zipball/ce27ba0f9a15b2b73cc240ca9fa4447dbef7072e",
-                "reference": "ce27ba0f9a15b2b73cc240ca9fa4447dbef7072e",
+                "url": "https://api.github.com/repos/boundwize/structarmed/zipball/80e4818be53f1548549d5888c5495f342db16965",
+                "reference": "80e4818be53f1548549d5888c5495f342db16965",
                 "shasum": ""
             },
             "require": {
@@ -2609,16 +2609,20 @@
             ],
             "support": {
                 "issues": "https://github.com/boundwize/structarmed/issues",
-                "source": "https://github.com/boundwize/structarmed/tree/0.23.5"
+                "source": "https://github.com/boundwize/structarmed/tree/0.24.13"
             },
             "funding": [
                 {
                     "url": "https://github.com/samsonasik",
                     "type": "github"
+                },
+                {
+                    "url": "https://www.patreon.com/samsonasik",
+                    "type": "patreon"
                 }
             ],
-            "time": "2026-12-12T18:01:59+00:00",
-            "published-time": "2026-12-12T18:02:20+00:00"
+            "time": "2026-12-25T07:48:50+00:00",
+            "published-time": "2026-12-25T07:49:18+00:00"
         },
         {
             "name": "composer/pcre",
